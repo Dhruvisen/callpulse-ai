@@ -102,7 +102,20 @@ async def upload(
 
 
 @app.get("/api/dashboard")
-def dashboard_summary():
+def dashboard_summary(
+    start: str = Query("", description="YYYY-MM-DD or 'all': first day of the calls-per-day range"),
+    end: str = Query("", description="YYYY-MM-DD: last day of the calls-per-day range (default today)"),
+):
+    """Without start/end the daily trend behaves as before; with them it covers every day of the range (0 on quiet days)."""
+    import datetime as _dt
+    rng = None
+    if start or end:
+        try:
+            e = _dt.date.fromisoformat(end) if end else _dt.date.today()
+            s_ = None if start in ("", "all") else _dt.date.fromisoformat(start)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="start/end must be YYYY-MM-DD (start may be 'all')")
+        rng = (s_, e)
     with db() as c:
         stats = c.execute("""
             SELECT
@@ -156,13 +169,73 @@ def dashboard_summary():
             GROUP BY 1
             ORDER BY 1 ASC
             LIMIT 30
-        """).fetchall()
+        """).fetchall() if rng is None else None
+        # calendar day in India time (the phones' local time), not the UTC day
+        first_day = c.execute("SELECT to_char(MIN((created_at AT TIME ZONE 'Asia/Kolkata')::date), 'YYYY-MM-DD') AS d FROM calls").fetchone()["d"]
+        if rng is not None:
+            s_, e = rng
+            s_ = s_ or (_dt.date.fromisoformat(first_day) if first_day else e)
+            if s_ > e:
+                s_, e = e, s_
+            if (e - s_).days > 3660:
+                raise HTTPException(status_code=400, detail="range is limited to 10 years")
+            # India calendar day; level = the analysis' overall risk (analysed calls without one count as CLEAN)
+            day = "(c.created_at AT TIME ZONE 'Asia/Kolkata')::date"
+            lvl = "COALESCE(t.analysis->'overall_risk'->>'risk_level', 'CLEAN')"
+            done = "c.analysis_status = 'completed'"
+            trend_rows = c.execute(f"""
+                WITH days AS (SELECT generate_series(%s::date, %s::date, interval '1 day')::date AS d),
+                per AS (
+                    SELECT {day} AS d, COUNT(*)::int AS calls,
+                           COALESCE(ROUND(AVG(t.score) FILTER (WHERE {done}), 1), 0)::float AS avg_score,
+                           COUNT(*) FILTER (WHERE {done} AND {lvl} = 'CRITICAL')::int AS critical,
+                           COUNT(*) FILTER (WHERE {done} AND {lvl} = 'HIGH')::int AS high,
+                           COUNT(*) FILTER (WHERE {done} AND {lvl} = 'MEDIUM')::int AS medium,
+                           COUNT(*) FILTER (WHERE {done} AND {lvl} = 'LOW')::int AS low,
+                           COUNT(*) FILTER (WHERE {done} AND {lvl} = 'CLEAN')::int AS clean,
+                           COUNT(*) FILTER (WHERE NOT {done})::int AS not_analysed
+                    FROM calls c LEFT JOIN transcripts t ON t.call_id = c.id
+                    WHERE {day} BETWEEN %s AND %s
+                    GROUP BY 1)
+                SELECT to_char(days.d, 'YYYY-MM-DD') AS date, COALESCE(per.calls, 0)::int AS calls,
+                       COALESCE(per.avg_score, 0)::float AS avg_score,
+                       COALESCE(critical, 0)::int AS critical, COALESCE(high, 0)::int AS high, COALESCE(medium, 0)::int AS medium,
+                       COALESCE(low, 0)::int AS low, COALESCE(clean, 0)::int AS clean, COALESCE(not_analysed, 0)::int AS not_analysed
+                FROM days LEFT JOIN per USING (d) ORDER BY days.d
+            """, (s_, e, s_, e)).fetchall()
+
+            def period_totals(a, b):
+                return c.execute(f"""
+                    SELECT COUNT(*)::int AS calls,
+                           COUNT(*) FILTER (WHERE {done})::int AS analysed,
+                           COUNT(*) FILTER (WHERE {done} AND {lvl} IN ('CRITICAL', 'HIGH'))::int AS high_risk,
+                           COALESCE(ROUND(AVG(t.score) FILTER (WHERE {done}), 1), 0)::float AS avg_score,
+                           COALESCE(ROUND(AVG(c.duration_s)), 0)::int AS avg_duration_s
+                    FROM calls c LEFT JOIN transcripts t ON t.call_id = c.id
+                    WHERE {day} BETWEEN %s AND %s""", (a, b)).fetchone()
+
+            period = period_totals(s_, e)
+            pr = {r["level"]: r["count"] for r in c.execute(f"""
+                SELECT {lvl} AS level, COUNT(*)::int AS count FROM calls c JOIN transcripts t ON t.call_id = c.id
+                WHERE {done} AND t.analysis IS NOT NULL AND {day} BETWEEN %s AND %s GROUP BY 1""", (s_, e)).fetchall()}
+            period["risk_distribution"] = [{"level": l, "count": pr.get(l, 0)} for l in ("CRITICAL", "HIGH", "MEDIUM", "LOW", "CLEAN")]
+            period["categories"] = c.execute(f"""
+                SELECT COALESCE(f->>'category', 'OTHER') AS category, COUNT(*)::int AS count
+                FROM calls c JOIN transcripts t ON t.call_id = c.id,
+                     jsonb_array_elements(COALESCE(t.analysis->'findings', '[]'::jsonb)) AS f
+                WHERE {day} BETWEEN %s AND %s GROUP BY 1 ORDER BY count DESC LIMIT 8""", (s_, e)).fetchall()
+            period["start"], period["end"] = s_.isoformat(), e.isoformat()
+            # the same number of days just before, for "vs previous period" (not for 'all time')
+            n = (e - s_).days + 1
+            period["prev"] = None if start == "all" else period_totals(s_ - _dt.timedelta(days=n), s_ - _dt.timedelta(days=1))
 
     return {
         "stats": stats,
         "risk_distribution": risk_distribution,
         "categories": cat_rows,
         "daily_trend": trend_rows,
+        "first_day": first_day,
+        "period": period if rng is not None else None,
     }
 
 
@@ -172,6 +245,9 @@ def list_calls(
     risk_level: str = Query("", description="CRITICAL|HIGH|MEDIUM|LOW|CLEAN"),
     direction: str = Query("", description="incoming|outgoing|manual"),
     status: str = Query("", description="completed|pending|processing|failed|skipped"),
+    start: str = Query("", description="YYYY-MM-DD: first upload day (India time)"),
+    end: str = Query("", description="YYYY-MM-DD: last upload day (India time)"),
+    order: str = Query("recent", description="recent | risk (highest risk score first)"),
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
 ):
@@ -187,9 +263,21 @@ def list_calls(
     if direction.strip():
         where.append("c.direction = %s")
         params.append(direction.strip().lower())
-    if status.strip():
+    if status.strip().lower() == "not_analysed":  # anything without a finished analysis (pending, processing, failed, skipped)
+        where.append("c.analysis_status <> 'completed'")
+    elif status.strip():
         where.append("c.analysis_status = %s")
         params.append(status.strip().lower())
+    for value, op in ((start, ">="), (end, "<=")):
+        if value.strip():
+            try:
+                import datetime as _dt
+                _dt.date.fromisoformat(value.strip())
+            except ValueError:
+                raise HTTPException(status_code=400, detail="start/end must be YYYY-MM-DD")
+            where.append(f"(c.created_at AT TIME ZONE 'Asia/Kolkata')::date {op} %s")
+            params.append(value.strip())
+    order_by = "t.score DESC NULLS LAST, c.id DESC" if order == "risk" else "c.id DESC"
 
     clause = " AND ".join(where)
     with db() as c:
@@ -212,7 +300,7 @@ def list_calls(
                 FROM calls c
                 LEFT JOIN transcripts t ON t.call_id = c.id
                 WHERE {clause}
-                ORDER BY c.id DESC
+                ORDER BY {order_by}
                 LIMIT %s OFFSET %s""",
             [*params, limit, offset],
         ).fetchall()

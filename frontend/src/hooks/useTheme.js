@@ -15,7 +15,7 @@ const read = (k, fallback) => {
 /** Same storage keys as Agentic ERP ('theme', 'colorScheme') so the two apps feel the same. */
 export function useTheme() {
   const [theme, setThemeState] = useState(() => read('theme', matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
-  const [scheme, setSchemeState] = useState(() => read('colorScheme', ''));
+  const [scheme, setSchemeState] = useState(() => read('colorScheme', 'navy'));
 
   useEffect(() => {
     const d = document.documentElement;

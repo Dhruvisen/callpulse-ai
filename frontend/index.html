@@ -15,7 +15,7 @@
           d.classList.toggle('dark', dark);
           d.dataset.theme = dark ? 'dark' : 'light';
           var scheme = localStorage.getItem('colorScheme'); // '', 'navy', 'petrol', 'iris', 'ink'
-          if (scheme) d.dataset.scheme = scheme;
+          d.dataset.scheme = scheme === null ? 'navy' : scheme; if (!d.dataset.scheme) delete d.dataset.scheme;
         } catch (e) {}
       })();
     </script>

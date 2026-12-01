@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { NavLink, Outlet, Route, Routes, useLocation } from 'react-router-dom';
-import { LayoutDashboard, Menu, Moon, PhoneCall, ShieldAlert, Sun } from 'lucide-react';
+import { Link, NavLink, Outlet, Route, Routes, useLocation } from 'react-router-dom';
+import { ChevronRight, LayoutDashboard, Menu, Moon, PhoneCall, ShieldAlert, Sun } from 'lucide-react';
 import { SCHEMES, useTheme } from './hooks/useTheme';
 import Dashboard from './pages/Dashboard';
 import Calls from './pages/Calls';
@@ -67,14 +67,16 @@ function Layout() {
       </aside>
 
       <div className="main">
-        <header className="topbar">
+        <header className="topbar slim">
           <button type="button" className="btn btn-icon menu-btn" onClick={() => setOpen(true)} aria-label="Open menu"><Menu size={17} /></button>
-          <div>
-            <h1>{title}</h1>
-            <div className="sub">{sub}</div>
-          </div>
+          <nav className="crumbs" aria-label="Breadcrumb">
+            <Link to="/">Home</Link><ChevronRight size={13} />
+            {pathname.startsWith('/calls/') && <><Link to="/calls">Calls</Link><ChevronRight size={13} /></>}
+            <b>{title}</b>
+            <span className="sr-only">{sub}</span>
+          </nav>
         </header>
-        <main className="content">
+        <main className={`content ${pathname === '/' ? 'tight' : ''}`}>
           <Outlet context={{ tick, refresh }} />
         </main>
       </div>

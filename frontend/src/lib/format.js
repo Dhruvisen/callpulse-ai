@@ -26,7 +26,8 @@ export function callTime(call) {
 
 export function fmtDateTime(d) {
   if (!d || Number.isNaN(d.getTime())) return '-';
-  return d.toLocaleString(undefined, { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const sameYear = d.getFullYear() === new Date().getFullYear(); // the year only when it adds information
+  return d.toLocaleString(undefined, { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }), hour: '2-digit', minute: '2-digit' });
 }
 
 /** The risk level to show: analysed calls without an explicit level are CLEAN, others show their pipeline state. */

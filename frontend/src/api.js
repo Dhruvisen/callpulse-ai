@@ -4,8 +4,9 @@ export function apiUrl(path) {
   return `${BASE}${path}`;
 }
 
-export async function fetchDashboard(signal) {
-  const res = await fetch(apiUrl('/api/dashboard'), { signal });
+export async function fetchDashboard(params = {}, signal) {
+  const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v));
+  const res = await fetch(apiUrl(`/api/dashboard${qs.toString() ? `?${qs}` : ''}`), { signal });
   if (!res.ok) throw new Error(`Dashboard failed (${res.status})`);
   return res.json();
 }
