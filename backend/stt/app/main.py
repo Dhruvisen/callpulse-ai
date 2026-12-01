@@ -120,7 +120,10 @@ def run(raw: bytes, language: str, decode: str) -> tuple[str, float]:
     x = np.ascontiguousarray(x)
     if language == "en":
         with lock, torch.inference_mode():
-            res = state["en_pipe"]({"array": x, "sampling_rate": 16000})
+            res = state["en_pipe"](
+                {"array": x, "sampling_rate": 16000},
+                generate_kwargs={"no_repeat_ngram_size": 3},
+            )
         return str((res or {}).get("text", "")).strip(), seconds
     wav = torch.from_numpy(x).unsqueeze(0)
     with lock, torch.inference_mode():

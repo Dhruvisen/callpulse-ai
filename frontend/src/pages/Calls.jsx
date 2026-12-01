@@ -36,11 +36,11 @@ export default function Calls() {
   }, [text]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    const ac = new AbortController();
-    fetchCalls({ search: q, risk_level: risk, direction, status, limit: PAGE, offset: page * PAGE }, ac.signal)
-      .then((r) => { setRows(r.items || []); setTotal(r.total || 0); setError(''); setLoading(false); })
-      .catch((e) => { if (e.name !== 'AbortError') { setError(e.message); setLoading(false); } });
-    return () => ac.abort();
+    let alive = true; // ignore a late answer (e.g. after a filter change) instead of cancelling the request
+    fetchCalls({ search: q, risk_level: risk, direction, status, limit: PAGE, offset: page * PAGE })
+      .then((r) => { if (alive) { setRows(r.items || []); setTotal(r.total || 0); setError(''); setLoading(false); } })
+      .catch((e) => { if (alive) { setError(e.message); setLoading(false); } });
+    return () => { alive = false; };
   }, [q, risk, direction, status, page, tick]);
 
   const reanalyze = async (e, id) => {

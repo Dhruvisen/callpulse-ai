@@ -197,9 +197,9 @@ export default function CallDetail() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    const ac = new AbortController();
-    fetchCallDetail(id, ac.signal).then((r) => { setD(r); setError(''); }).catch((e) => { if (e.name !== 'AbortError') setError(e.message); });
-    return () => ac.abort();
+    let alive = true; // ignore a late answer instead of cancelling the request
+    fetchCallDetail(id).then((r) => { if (alive) { setD(r); setError(''); } }).catch((e) => { if (alive) setError(e.message); });
+    return () => { alive = false; };
   }, [id, tick]);
 
   const rerun = async (full) => {

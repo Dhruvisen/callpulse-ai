@@ -9,6 +9,8 @@ import { RISK_LEVELS, callTime, fmtDateTime, fmtDuration, prettyCategory } from 
 const col = (name, a = 1) => `rgb(var(--${name}) / ${a})`;
 const RISK_COLOR = { CRITICAL: col('risk-critical'), HIGH: col('risk-high'), MEDIUM: col('risk-medium'), LOW: col('risk-low'), CLEAN: col('risk-clean') };
 const tooltipStyle = { background: col('popover'), border: `1px solid ${col('border')}`, borderRadius: 8, fontSize: 12, color: col('foreground') };
+// recharts paints each tooltip row black unless told otherwise, which is invisible in dark mode
+const tooltipText = { color: col('foreground') };
 const axis = { fontSize: 11, fill: col('muted-foreground') };
 
 function Kpi({ label, icon: Icon, danger, value, sub, loading }) {
@@ -29,11 +31,11 @@ export default function Dashboard() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    const ac = new AbortController();
-    Promise.all([fetchDashboard(ac.signal), fetchCalls({ limit: 8 }, ac.signal)])
-      .then(([d, c]) => { setData(d); setRecent(c.items || []); setError(''); })
-      .catch((e) => { if (e.name !== 'AbortError') setError(e.message || 'Could not load the dashboard'); });
-    return () => ac.abort();
+    let alive = true; // ignore a late answer instead of cancelling the request (cancelled requests clutter the Network tab)
+    Promise.all([fetchDashboard(), fetchCalls({ limit: 8 })])
+      .then(([d, c]) => { if (alive) { setData(d); setRecent(c.items || []); setError(''); } })
+      .catch((e) => { if (alive) setError(e.message || 'Could not load the dashboard'); });
+    return () => { alive = false; };
   }, [tick]);
 
   const loading = !data && !error;
@@ -65,7 +67,7 @@ export default function Dashboard() {
                   <XAxis dataKey="day" tick={axis} tickLine={false} axisLine={false} />
                   <YAxis yAxisId="l" allowDecimals={false} tick={axis} tickLine={false} axisLine={false} />
                   <YAxis yAxisId="r" orientation="right" domain={[0, 100]} tick={axis} tickLine={false} axisLine={false} />
-                  <Tooltip contentStyle={tooltipStyle} cursor={{ fill: col('accent', .5) }} />
+                  <Tooltip contentStyle={tooltipStyle} itemStyle={tooltipText} labelStyle={tooltipText} cursor={{ fill: col('accent', .5) }} />
                   <Bar isAnimationActive={false} yAxisId="l" dataKey="calls" name="Calls" fill={col('primary', .85)} radius={[5, 5, 0, 0]} maxBarSize={38} />
                   <Line isAnimationActive={false} yAxisId="r" dataKey="avg_score" name="Avg risk score" stroke={col('risk-high')} strokeWidth={2} dot={{ r: 3 }} type="monotone" />
                 </ComposedChart>
@@ -81,7 +83,7 @@ export default function Dashboard() {
               <div className="chart" style={{ height: 150 }}>
                 <ResponsiveContainer>
                   <PieChart>
-                    <Tooltip contentStyle={tooltipStyle} />
+                    <Tooltip contentStyle={tooltipStyle} itemStyle={tooltipText} labelStyle={tooltipText} />
                     <Pie isAnimationActive={false} data={risk.filter((r) => r.count > 0)} dataKey="count" nameKey="level" innerRadius={42} outerRadius={66} paddingAngle={risk.filter((r) => r.count > 0).length > 1 ? 2 : 0} stroke="none">
                       {risk.filter((r) => r.count > 0).map((r) => <Cell key={r.level} fill={RISK_COLOR[r.level]} />)}
                     </Pie>
@@ -110,7 +112,7 @@ export default function Dashboard() {
                 <BarChart data={categories} layout="vertical" margin={{ top: 0, right: 8, left: 0, bottom: 0 }}>
                   <XAxis type="number" allowDecimals={false} tick={axis} tickLine={false} axisLine={false} />
                   <YAxis type="category" dataKey="label" width={118} tick={axis} tickLine={false} axisLine={false} />
-                  <Tooltip contentStyle={tooltipStyle} cursor={{ fill: col('accent', .5) }} />
+                  <Tooltip contentStyle={tooltipStyle} itemStyle={tooltipText} labelStyle={tooltipText} cursor={{ fill: col('accent', .5) }} />
                   <Bar isAnimationActive={false} dataKey="count" name="Findings" fill={col('risk-high')} radius={[0, 5, 5, 0]} maxBarSize={18} />
                 </BarChart>
               </ResponsiveContainer>

@@ -217,11 +217,12 @@ I processed the same audio three times through an ASR model. Each output has fla
 {transcripts_by_lang.get("en") or "N/A"}
 
 INSTRUCTIONS:
-1. Analyze all 3 scripts together. The English output often contains the translated meaning, while the Hindi and Gujarati outputs contain the closest phonetic sounds of what was actually spoken.
-2. Use logical deduction to find the actual meaning and exact words spoken in the conversation.
-3. Reconstruct a meaningful, natural conversation that matches the original spoken languages. If they spoke Gujarati, output Gujarati text. If Hindi, Hindi text. Do not just transliterate or translate everything to one language.
-4. Write Gujarati in Gujarati script (ગુજરાતી), Hindi in Devanagari script (हिंदी), and English in the English alphabet.
-5. Output ONLY the final formatted transcript in this format: [start - end]: text. Do not include any reasoning or explanations.
+1. Analyze all 3 scripts together. The Hindi and Gujarati outputs contain the closest phonetic sounds of what was actually spoken; the English model (`whisper-tiny.en`) sometimes hallucinates generic phrases (like  "Thank you", "You", or repeated words) on short or non-English audio.
+2. If the English output contradicts the Hindi/Gujarati phonetic output, trust the Hindi/Gujarati phonetic output and ignore the English hallucination.
+3. Use logical deduction to find the actual meaning and exact words spoken in the conversation.
+4. Reconstruct a meaningful, natural conversation that matches the original spoken languages. If they spoke Gujarati, output Gujarati text. If Hindi, Hindi text. Do not just transliterate or translate everything to one language.
+5. Write Gujarati in Gujarati script (ગુજરાતી), Hindi in Devanagari script (हिंदी), and English in the English alphabet.
+6. Output ONLY the final formatted transcript in this format: [start - end]: text. Do not include any reasoning or explanations.
 
 Final Transcript:
 """

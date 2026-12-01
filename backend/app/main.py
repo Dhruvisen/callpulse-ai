@@ -1,13 +1,22 @@
+import mimetypes
 import re
 import time
 
 import psycopg
-from fastapi import FastAPI, File, Form, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 
 from . import transcriber
 from .core import BUCKET, db, store
 
 app = FastAPI(title="CallVault server")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 @app.on_event("startup")
@@ -90,6 +99,208 @@ async def upload(
             (device_id, phone_number, contact_name or None, direction,
              duration_s, size, audio_source, key)).fetchone()
     return {"id": row["id"], "duplicate": False}
+
+
+@app.get("/api/dashboard")
+def dashboard_summary():
+    with db() as c:
+        stats = c.execute("""
+            SELECT
+                COUNT(*)::int AS total_calls,
+                COUNT(*) FILTER (WHERE c.analysis_status = 'completed')::int AS analyzed_calls,
+                COUNT(*) FILTER (WHERE c.transcript_status IN ('pending', 'processing')
+                                    OR c.analysis_status IN ('pending', 'processing'))::int AS pending_calls,
+                COUNT(*) FILTER (WHERE c.transcript_status = 'failed'
+                                    OR c.analysis_status = 'failed')::int AS failed_calls,
+                COALESCE(ROUND(AVG(t.score) FILTER (WHERE c.analysis_status = 'completed'), 1), 0)::float AS avg_score,
+                COALESCE(ROUND(AVG(c.duration_s)), 0)::int AS avg_duration_s,
+                COUNT(*) FILTER (
+                    WHERE c.analysis_status = 'completed' AND (
+                        t.analysis->'overall_risk'->>'risk_level' IN ('CRITICAL', 'HIGH')
+                        OR COALESCE(t.score, 0) >= 70
+                    )
+                )::int AS red_flags
+            FROM calls c
+            LEFT JOIN transcripts t ON t.call_id = c.id
+        """).fetchone()
+
+        risk_rows = c.execute("""
+            SELECT COALESCE(t.analysis->'overall_risk'->>'risk_level', 'CLEAN') AS level,
+                   COUNT(*)::int AS count
+            FROM calls c
+            JOIN transcripts t ON t.call_id = c.id
+            WHERE c.analysis_status = 'completed' AND t.analysis IS NOT NULL
+            GROUP BY 1
+        """).fetchall()
+        risk_map = {r["level"]: r["count"] for r in risk_rows}
+        risk_distribution = [
+            {"level": lvl, "count": risk_map.get(lvl, 0)}
+            for lvl in ("CRITICAL", "HIGH", "MEDIUM", "LOW", "CLEAN")
+        ]
+
+        cat_rows = c.execute("""
+            SELECT COALESCE(f->>'category', 'OTHER') AS category, COUNT(*)::int AS count
+            FROM transcripts t,
+                 jsonb_array_elements(COALESCE(t.analysis->'findings', '[]'::jsonb)) AS f
+            GROUP BY 1
+            ORDER BY count DESC
+            LIMIT 8
+        """).fetchall()
+
+        trend_rows = c.execute("""
+            SELECT to_char(date_trunc('day', c.created_at), 'YYYY-MM-DD') AS date,
+                   COUNT(*)::int AS calls,
+                   COALESCE(ROUND(AVG(t.score) FILTER (WHERE c.analysis_status = 'completed'), 1), 0)::float AS avg_score
+            FROM calls c
+            LEFT JOIN transcripts t ON t.call_id = c.id
+            GROUP BY 1
+            ORDER BY 1 ASC
+            LIMIT 30
+        """).fetchall()
+
+    return {
+        "stats": stats,
+        "risk_distribution": risk_distribution,
+        "categories": cat_rows,
+        "daily_trend": trend_rows,
+    }
+
+
+@app.get("/api/calls")
+def list_calls(
+    search: str = Query("", description="Filter by phone, contact, device, or summary"),
+    risk_level: str = Query("", description="CRITICAL|HIGH|MEDIUM|LOW|CLEAN"),
+    direction: str = Query("", description="incoming|outgoing|manual"),
+    status: str = Query("", description="completed|pending|processing|failed|skipped"),
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+):
+    where, params = ["1=1"], []
+    if search.strip():
+        q = f"%{search.strip()}%"
+        where.append("""(c.phone_number ILIKE %s OR COALESCE(c.contact_name,'') ILIKE %s
+                         OR c.device_id ILIKE %s OR COALESCE(t.analysis->>'summary','') ILIKE %s)""")
+        params.extend([q, q, q, q])
+    if risk_level.strip():
+        where.append("t.analysis->'overall_risk'->>'risk_level' = %s")
+        params.append(risk_level.strip().upper())
+    if direction.strip():
+        where.append("c.direction = %s")
+        params.append(direction.strip().lower())
+    if status.strip():
+        where.append("c.analysis_status = %s")
+        params.append(status.strip().lower())
+
+    clause = " AND ".join(where)
+    with db() as c:
+        total = c.execute(
+            f"SELECT COUNT(*)::int AS n FROM calls c LEFT JOIN transcripts t ON t.call_id = c.id WHERE {clause}",
+            params,
+        ).fetchone()["n"]
+        rows = c.execute(
+            f"""SELECT c.id, c.device_id, c.phone_number, c.contact_name, c.direction,
+                       c.duration_s, c.file_size, c.audio_source, c.audio_key, c.created_at,
+                       c.transcript_status, c.analysis_status,
+                       t.language, t.score, t.processing_ms, t.error AS transcript_error, t.analysis_error,
+                       t.analysis->'overall_risk'->>'risk_level' AS risk_level,
+                       t.analysis->'overall_risk'->>'one_line_summary' AS one_line_summary,
+                       t.analysis->>'summary' AS summary,
+                       t.analysis->'analysis_meta'->>'transcript_quality' AS transcript_quality,
+                       t.analysis->'analysis_meta'->>'recorded_on_whose_phone' AS recorded_on_whose_phone,
+                       COALESCE(jsonb_array_length(t.analysis->'findings'), 0)::int AS findings_count,
+                       COALESCE(jsonb_array_length(t.analysis->'watch_signals'), 0)::int AS watch_signals_count
+                FROM calls c
+                LEFT JOIN transcripts t ON t.call_id = c.id
+                WHERE {clause}
+                ORDER BY c.id DESC
+                LIMIT %s OFFSET %s""",
+            [*params, limit, offset],
+        ).fetchall()
+    return {"items": rows, "total": total}
+
+
+@app.get("/api/calls/{call_id}")
+def get_call_detail(call_id: int):
+    with db() as c:
+        row = c.execute(
+            """SELECT c.*, t.language, t.text, t.segments, t.model, t.decode_mode,
+                      t.audio_seconds, t.processing_ms, t.error AS transcript_error,
+                      t.analysis, t.score, t.analysis_error
+               FROM calls c
+               LEFT JOIN transcripts t ON t.call_id = c.id
+               WHERE c.id = %s""",
+            (call_id,),
+        ).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Call not found")
+    row["audio_url"] = f"/api/calls/{call_id}/audio" if row.get("audio_key") else None
+    return row
+
+
+@app.get("/api/calls/{call_id}/audio")
+def stream_audio(call_id: int, request: Request):
+    with db() as c:
+        row = c.execute("SELECT audio_key FROM calls WHERE id = %s", (call_id,)).fetchone()
+    if not row or not row.get("audio_key"):
+        raise HTTPException(status_code=404, detail="Audio not found")
+    key = row["audio_key"]
+    try:
+        stat = store.stat_object(BUCKET, key)
+    except Exception as e:
+        raise HTTPException(status_code=404, detail=f"Audio object unavailable: {e}")
+
+    # Browsers seek in <audio> with HTTP Range requests; without 206 answers the seek bar does not work.
+    size, start, end, code = stat.size, 0, stat.size - 1, 200
+    m = re.match(r"bytes=(\d*)-(\d*)$", (request.headers.get("range") or "").strip())
+    if m and (m.group(1) or m.group(2)):
+        if m.group(1):
+            start = int(m.group(1))
+            end = min(size - 1, int(m.group(2))) if m.group(2) else size - 1
+        else:  # suffix range: the last N bytes
+            start = max(0, size - int(m.group(2)))
+        if start > end or start >= size:
+            raise HTTPException(status_code=416, detail="Range not satisfiable", headers={"Content-Range": f"bytes */{size}"})
+        code = 206
+    try:
+        obj = store.get_object(BUCKET, key, offset=start, length=end - start + 1)
+    except Exception as e:
+        raise HTTPException(status_code=404, detail=f"Audio object unavailable: {e}")
+
+    ctype, _ = mimetypes.guess_type(key)
+    if key.endswith(".m4a"):
+        ctype = "audio/mp4"
+
+    def iter_chunks():
+        try:
+            for chunk in obj.stream(64 * 1024):
+                yield chunk
+        finally:
+            obj.close()
+            obj.release_conn()
+
+    headers = {"Content-Length": str(end - start + 1), "Accept-Ranges": "bytes"}
+    if code == 206:
+        headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+    return StreamingResponse(iter_chunks(), status_code=code, media_type=ctype or "application/octet-stream", headers=headers)
+
+
+@app.post("/api/calls/{call_id}/reanalyze")
+def reanalyze_call(call_id: int, full: bool = Query(False)):
+    with db() as c:
+        if full:
+            n = c.execute(
+                """UPDATE calls SET transcript_status='pending', transcript_retry=0,
+                   analysis_status='pending', analysis_retry=0 WHERE id=%s""",
+                (call_id,),
+            ).rowcount
+        else:
+            n = c.execute(
+                "UPDATE calls SET analysis_status='pending', analysis_retry=0 WHERE id=%s",
+                (call_id,),
+            ).rowcount
+    if not n:
+        raise HTTPException(status_code=404, detail="Call not found")
+    return {"ok": True, "call_id": call_id, "full": full}
 
 
 @app.get("/health")
