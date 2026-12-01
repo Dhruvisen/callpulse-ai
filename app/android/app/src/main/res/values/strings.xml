@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_description">Keeps microphone access available so cellular calls can be recorded while the app is in the background. No screen content is read.</string>
+</resources>

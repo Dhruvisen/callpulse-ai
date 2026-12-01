@@ -1,0 +1,12 @@
+.env
+backend/.env
+db_export/
+backend/.venv/
+**/__pycache__/
+*.pyc
+build/
+app/build/
+app/.dart_tool/
+*.wav
+*.m4a
+*.mp3
