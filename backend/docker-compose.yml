@@ -1,0 +1,70 @@
+# Keeps the existing database/audio volumes from before the folder was renamed.
+name: server
+# All values come from ../.env (symlinked as server/.env). Nothing is hard-coded here.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${DB_USER:?}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?}
+      POSTGRES_DB: ${DB_NAME:?}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    ports: ["127.0.0.1:${DB_PORT:-5432}:5432"]
+    restart: unless-stopped
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_USER:?}
+      MINIO_ROOT_PASSWORD: ${MINIO_PASSWORD:?}
+    volumes: [miniodata:/data]
+    ports:
+      - "127.0.0.1:${MINIO_PORT:-9100}:9000"            # API
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9101}:9001"     # web console
+    restart: unless-stopped
+  stt:
+    build: ./stt
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+      STT_DECODE: ${STT_DECODE:-rnnt}
+      STT_THREADS: ${STT_THREADS:-10}
+    volumes: [hfcache:/root/.cache/huggingface]   # the 2.6 GB model is downloaded once and kept here
+    ports: ["127.0.0.1:${STT_PORT:-3036}:8000"]
+    restart: unless-stopped
+  diarizer:
+    build: ./diarizer
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+      DIARIZE_THREADS: ${STT_THREADS:-10}
+    volumes: [hfcache:/root/.cache/huggingface]
+    ports: ["127.0.0.1:${DIARIZER_PORT:-3037}:8000"]
+    restart: unless-stopped
+  api:
+    build: .
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://${DB_USER}:${DB_PASSWORD}@db:5432/${DB_NAME}}
+      AUDIO_DIR: ${AUDIO_DIR:-/data/audio}   # legacy folder, only read once to migrate old files into MinIO
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-minio:9000}   # inside Docker; set MINIO_ENDPOINT only to use an external MinIO/S3
+      MINIO_ACCESS_KEY: ${MINIO_USER:?}
+      MINIO_SECRET_KEY: ${MINIO_PASSWORD:?}
+      MINIO_BUCKET: ${MINIO_BUCKET:-call-audio}
+      STT_URL: ${STT_URL:-http://stt:8000/api/transcribe}
+      STT_DEFAULT_LANG: ${STT_DEFAULT_LANG:-gu}
+      STT_DECODE: ${STT_DECODE:-rnnt}
+      STT_MAX_CHUNK_S: ${STT_MAX_CHUNK_S:-8}
+      DIARIZE: ${DIARIZE:-on}
+      ANALYSIS: ${ANALYSIS:-on}
+      DIARIZE_URL: ${DIARIZE_URL:-http://diarizer:8000/api/diarize}
+      DIARIZE_SPEAKERS: ${DIARIZE_SPEAKERS:-2}
+      LLM_URL: ${LLM_URL:-https://u4main.lineomatic.ai/vllm}
+      LLM_MODEL: ${LLM_MODEL:-Qwen/Qwen3.5-9B}
+      MAX_RETRIES: ${MAX_RETRIES:-3}
+    volumes: [audio:/data/audio]
+    ports: ["${BACKEND_PORT:-8000}:8000"]
+    depends_on: [db, minio, stt, diarizer]
+    restart: unless-stopped
+volumes:
+  pgdata:
+  audio:
+  miniodata:
+  hfcache:
