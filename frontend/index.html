@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CallVault</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- Apply saved theme / colour scheme before first paint (no flash). Same keys and values as Agentic ERP. -->
+    <script>
+      (function () {
+        try {
+          var d = document.documentElement;
+          var saved = localStorage.getItem('theme'); // 'dark' | 'light' | null
+          var dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+          d.classList.toggle('dark', dark);
+          d.dataset.theme = dark ? 'dark' : 'light';
+          var scheme = localStorage.getItem('colorScheme'); // '', 'navy', 'petrol', 'iris', 'ink'
+          if (scheme) d.dataset.scheme = scheme;
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>
