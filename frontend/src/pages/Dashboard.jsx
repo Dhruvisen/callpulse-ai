@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
-import { ArrowUpDown, Bell, CalendarDays, ChevronLeft, ChevronRight, Clock, Hourglass, ListChecks, PhoneCall, PhoneIncoming, PhoneOutgoing, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { ArrowUpDown, Bell, CalendarDays, ChevronLeft, ChevronRight, Clock, Hourglass, ListChecks, PhoneCall, PhoneIncoming, PhoneOutgoing, ShieldAlert, ShieldCheck, Timer, ArrowDownUp } from 'lucide-react';
 import { fetchCalls, fetchDashboard } from '../api';
 import RangePicker from '../components/RangePicker';
 import { Delta, RISK_META, Skeleton } from '../components/ui';
@@ -14,8 +14,8 @@ const monthStart = (d) => new Date(d.getFullYear(), d.getMonth(), 1);
 function Cell({ icon: Icon, label, value, unit, sub, loading, children }) {
   return (
     <div className="hc">
-      <div className="eyebrow"><Icon size={13} />{label}</div>
-      {loading ? <Skeleton h={22} w="40%" /> : <div className="hc-v">{value}{unit && <small>{unit}</small>}</div>}
+      <div className="eyebrow"><Icon size={14} />{label}</div>
+      {loading ? <Skeleton h={28} w="40%" /> : <div className="hc-v">{value}{unit && <small>{unit}</small>}</div>}
       {sub && <div className="hc-s">{sub}</div>}
       {children}
     </div>
@@ -95,6 +95,7 @@ export default function Dashboard() {
   const [monthData, setMonthData] = useState(null);
   const [recent, setRecent] = useState([]);
   const [alerts, setAlerts] = useState([]);
+  const [dir, setDir] = useState({ in: 0, out: 0 });
   const [error, setError] = useState('');
   const mFrom = iso(month);
   const mTo = iso(new Date(month.getFullYear(), month.getMonth() + 1, 0));
@@ -106,10 +107,12 @@ export default function Dashboard() {
       fetchDashboard({ start: today, end: today }),
       fetchCalls({ limit: 6 }),
       fetchCalls({ order: 'risk', limit: 4 }),
+      fetchCalls({ direction: 'incoming', limit: 1, start: range.key === 'all' ? '' : range.start, end: range.end }),
+      fetchCalls({ direction: 'outgoing', limit: 1, start: range.key === 'all' ? '' : range.start, end: range.end }),
     ])
-      .then(([d, t, r, a]) => {
+      .then(([d, t, r, a, inc, out]) => {
         if (!alive) return;
-        setData(d); setTodayData(t.period); setRecent(r.items || []);
+        setData(d); setTodayData(t.period); setRecent(r.items || []); setDir({ in: inc.total ?? 0, out: out.total ?? 0 });
         setAlerts((a.items || []).filter((x) => ['CRITICAL', 'HIGH'].includes(x.risk_level))); setError('');
       })
       .catch((e) => { if (alive) setError(e.message || 'Could not load the dashboard'); });
@@ -157,10 +160,13 @@ export default function Dashboard() {
           </div>
           <RangePicker range={range} params={params} setParams={setParams} />
         </div>
-        <div className="hero-grid three">
+        <div className="hero-grid four">
           <Cell icon={CalendarDays} label="Calls today" loading={loading} value={todayData?.calls ?? 0} sub={`${todayData?.high_risk ?? 0} high-risk · ${todayData?.analysed ?? 0} analysed`} />
           <Cell icon={Clock} label="Last call" loading={loading} value={last ? fmtDateTime(callTime(last)) : '–'} sub={last ? `${last.contact_name || last.phone_number} · ${last.direction}` : 'No calls yet'} />
-          <Cell icon={Hourglass} label="Analysis queue" loading={loading} value={s.pending_calls ?? 0} unit="waiting" sub={`${s.failed_calls ?? 0} failed · ${notAnalysed} not analysed in total`} />
+          <Cell icon={ArrowDownUp} label="Incoming vs outgoing" loading={loading}
+            value={<>{dir.in}<small>in</small><span className="hc-sep">·</span>{dir.out}<small>out</small></>}
+            sub={dir.in + dir.out ? `${pct(dir.in, dir.in + dir.out)}% incoming · ${range.key === 'all' ? 'all time' : range.key === 'custom' ? range.label : `last ${range.days} days`}` : `No calls in ${range.label}`} />
+          <Cell icon={Timer} label="Average call" loading={loading} value={fmtDuration(p.avg_duration_s)} unit="per call" sub={range.key === 'all' ? 'All time' : range.key === 'custom' ? range.label : `Last ${range.days} days`} />
         </div>
         <div className="hero-grid four">
           <Cell icon={PhoneCall} label="Calls recorded" loading={loading} value={p.calls ?? 0} unit={range.key === 'all' ? 'all time' : range.key === 'custom' ? range.label : `last ${range.days} days`}>
@@ -172,7 +178,7 @@ export default function Dashboard() {
           <Cell icon={ListChecks} label="Average risk score" loading={loading} value={p.avg_score ?? 0} unit="of 100">
             <Delta now={p.avg_score} prev={prev?.avg_score} upIsBad label={vs} />
           </Cell>
-          <Cell icon={ShieldCheck} label="Analysis coverage" loading={loading} value={`${pct(p.analysed, p.calls)}%`} unit={`${p.analysed ?? 0} of ${p.calls ?? 0}`} sub={`Average call ${fmtDuration(p.avg_duration_s)}`} />
+          <Cell icon={ShieldCheck} label="Analysis coverage" loading={loading} value={`${pct(p.analysed, p.calls)}%`} unit={`${p.analysed ?? 0} of ${p.calls ?? 0}`} sub="Calls with a finished analysis" />
         </div>
       </section>
 
@@ -208,6 +214,8 @@ export default function Dashboard() {
                   <Link key={c.id} to={`/calls/${c.id}`} className="req-row">
                     <span className="req-ic">{c.direction === 'outgoing' ? <PhoneOutgoing size={15} /> : <PhoneIncoming size={15} />}</span>
                     <span className="req-main"><b>{c.contact_name || c.phone_number || 'Unknown'}</b><small>{c.contact_name ? `${c.phone_number} · ` : ''}{fmtDuration(c.duration_s)}</small></span>
+                    <span className="req-col">{c.direction === 'outgoing' ? 'Outgoing' : 'Incoming'}<small>Direction</small></span>
+                    <span className="req-col">{c.score != null ? Math.round(c.score) : '–'}<small>Risk score</small></span>
                     <span className="req-when">{fmtDateTime(callTime(c))}</span>
                     <span className="req-state" style={{ '--c': lvl ? `var(--risk-${lvl.toLowerCase()})` : 'var(--muted-foreground)' }}>{lvl ? RISK_META[lvl].label : 'Not analysed'}</span>
                   </Link>

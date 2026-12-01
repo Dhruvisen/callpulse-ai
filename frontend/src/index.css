@@ -482,12 +482,15 @@ th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .hero-grid { display: grid; border-top: 1px solid rgb(var(--border)); }
 .hero-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .hero-grid.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.hc { padding: 12px 20px 14px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.hc { padding: 14px 20px 16px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .hc + .hc { border-left: 1px solid rgb(var(--border)); }
-.hc-v { font-size: 20px; font-weight: 650; letter-spacing: -.015em; display: flex; align-items: baseline; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hc-v small { font-size: 11.5px; font-weight: 500; color: rgb(var(--muted-foreground)); letter-spacing: 0; }
-.hc-s { font-size: 11.5px; color: rgb(var(--muted-foreground)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hc .delta-line { font-size: 11.5px; }
+.hc .eyebrow { font-size: 11.5px; gap: 6px; }
+.hc-v { font-size: 22px; font-weight: 650; letter-spacing: -.02em; line-height: 1.15; display: flex; align-items: baseline; gap: 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hc-v small { font-size: 12.5px; font-weight: 500; color: rgb(var(--muted-foreground)); letter-spacing: 0; }
+.hc-s { font-size: 12.5px; color: rgb(var(--muted-foreground)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hc .delta-line { font-size: 12.5px; }
+.hc .delta { font-size: 12px; }
+.hc-sep { color: rgb(var(--muted-foreground)); font-weight: 400; margin: 0 2px; }
 .tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
 .tile { display: flex; align-items: center; gap: 12px; padding: 12px 14px; transition: border-color .15s; }
 .tile:hover { border-color: rgb(var(--primary) / .6); }
@@ -515,7 +518,9 @@ th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .flag-tile small { display: block; font-size: 11px; color: rgb(var(--muted-foreground)); margin-top: 2px; }
 .flag-tile em { font-style: normal; font-size: 22px; font-weight: 650; color: rgb(var(--c)); }
 .req { padding: 4px 16px 8px; }
-.req-row { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto 104px; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid rgb(var(--border)); }
+.req-row { display: grid; grid-template-columns: 30px minmax(0, 1.6fr) minmax(0, .8fr) minmax(0, .7fr) minmax(0, 1fr) 96px; align-items: center; gap: 14px; padding: 10px 0; border-bottom: 1px solid rgb(var(--border)); }
+.req-col { font-size: 12.5px; font-weight: 500; color: rgb(var(--foreground)); white-space: nowrap; }
+.req-col small { display: block; font-size: 11px; font-weight: 400; color: rgb(var(--muted-foreground)); }
 .req-row:last-child { border-bottom: 0; }
 .req-row:hover b { color: rgb(var(--primary-strong)); }
 .req-ic { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: rgb(var(--muted)); color: rgb(var(--muted-foreground)); }
@@ -561,7 +566,7 @@ th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .alert-row:hover b { color: rgb(var(--primary-strong)); }
 @media (max-width: 1400px) { .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 1200px) { .hr-grid { grid-template-columns: 1fr; } .flag-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 800px) { .hero-grid.three, .hero-grid.four { grid-template-columns: 1fr 1fr; } .month { grid-template-columns: 1fr; } .hero-top { flex-wrap: wrap; } .hero-top .range { margin-left: 0; } .req-row { grid-template-columns: 30px minmax(0, 1fr) auto; } .req-when { display: none; } }
+@media (max-width: 800px) { .hero-grid.three, .hero-grid.four { grid-template-columns: 1fr 1fr; } .month { grid-template-columns: 1fr; } .hero-top { flex-wrap: wrap; } .hero-top .range { margin-left: 0; } .req-row { grid-template-columns: 30px minmax(0, 1fr) auto; } .req-when, .req-col { display: none; } }
 @media (max-width: 560px) { .tiles, .flag-tiles { grid-template-columns: 1fr; } }
 
 /* ======================= call detail: transcript left, analysis right ======================= */
