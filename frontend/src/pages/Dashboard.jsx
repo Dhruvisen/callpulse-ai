@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { ArrowUpDown, Bell, CalendarDays, ChevronLeft, ChevronRight, Clock, Hourglass, ListChecks, PhoneCall, PhoneIncoming, PhoneOutgoing, ShieldAlert, ShieldCheck, Timer, ArrowDownUp } from 'lucide-react';
 import { fetchCalls, fetchDashboard } from '../api';
+import IntelligenceCards from '../components/IntelligenceCards';
 import RangePicker from '../components/RangePicker';
 import { Delta, RISK_META, Skeleton } from '../components/ui';
 import { callTime, fmtDateTime, fmtDuration, prettyCategory, riskOf } from '../lib/format';
@@ -187,6 +188,8 @@ export default function Dashboard() {
           <Link key={t} to={to} className="card tile"><span className="tile-ic"><Icon size={16} /></span><span><b>{t}</b><small>{sub}</small></span></Link>
         ))}
       </div>
+
+      <IntelligenceCards data={data} rangeLabel={range.label} />
 
       <div className="hr-grid">
         <div className="hr-main">

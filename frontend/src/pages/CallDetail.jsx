@@ -83,6 +83,10 @@ function Analysis({ d }) {
   const findings = list(a.findings);
   const signals = list(a.watch_signals);
   const sent = a.sentiment_summary || {};
+  const cs = a.customer_sentiment || {};
+  const params = list(a.parameters);
+  const redFlags = list(a.red_flags);
+  const coaching = list(a.coaching);
   const verdict = a.daily_verdict || {};
   const flagged = Object.entries(a.category_scorecard || {}).filter(([, v]) => v?.flagged);
   if (d.analysis_status !== 'completed') {
@@ -96,15 +100,86 @@ function Analysis({ d }) {
   const serious = risk.requires_immediate_escalation || ['CRITICAL', 'HIGH'].includes(risk.risk_level);
   return (
     <>
-      <Box icon={FileText} title="Summary">
+      <Box icon={FileText} title="Summary" right={a.call_score != null ? <span className="pill">QA {a.call_score}/100</span> : null}>
         <div className={`verdict-line ${serious ? 'bad' : 'ok'}`}>
           {serious ? <AlertTriangle size={16} /> : <ShieldCheck size={16} />}
           <span><b>{risk.requires_immediate_escalation ? 'Marked for escalation' : `${RISK_META[risk.risk_level]?.label || 'Clean'} risk`}</b>{(risk.escalation_reason || risk.one_line_summary) && ` · ${risk.requires_immediate_escalation && risk.escalation_reason ? risk.escalation_reason : risk.one_line_summary}`}</span>
         </div>
+        <div className="chips" style={{ marginBottom: 8 }}>
+          {a.department && <span className="badge badge-neutral">{prettyCategory(a.department)}{a.department_inferred ? ' (inferred)' : ''}</span>}
+          {a.primary_language && <span className="badge badge-neutral">Lang: {a.primary_language}</span>}
+          {a.outcome && <span className="badge badge-neutral">Outcome: {a.outcome}</span>}
+          {(cs.start || cs.end) && <span className="badge badge-neutral">Customer: {cs.start || '?'} → {cs.end || '?'}</span>}
+          {a.agent_sentiment && <span className="badge badge-neutral">Agent: {a.agent_sentiment}</span>}
+        </div>
         <p className="sum">{a.summary || 'No summary.'}</p>
       </Box>
 
-      <Box icon={ShieldAlert} title="Findings" count={findings.length}>
+      {params.length > 0 && (
+        <Box icon={Gauge} title="QA Scorecard" count={params.filter((p) => p.applicable !== false).length}>
+          <div className="fds">
+            {params.filter((p) => p.applicable !== false).map((p, i) => (
+              <div key={p.key || i} className="fd" style={{ '--c': p.score >= 4 ? 'var(--risk-clean)' : p.score >= 3 ? 'var(--risk-medium)' : 'var(--risk-critical)' }}>
+                <div className="fd-head">
+                  <span className={`badge ${p.score >= 4 ? 'badge-CLEAN' : p.score >= 3 ? 'badge-MEDIUM' : 'badge-CRITICAL'}`}>{p.score ?? '–'}/5</span>
+                  <b>{p.parameter || prettyCategory(p.key)}</b>
+                  <span className="muted">weight {p.weight ?? 1}</span>
+                </div>
+                {p.reason && <p>{p.reason}</p>}
+                {p.evidence && <blockquote>“{p.evidence}”</blockquote>}
+              </div>
+            ))}
+          </div>
+        </Box>
+      )}
+
+      {redFlags.length > 0 && (
+        <Box icon={AlertTriangle} title="Red flags" count={redFlags.length}>
+          <div className="fds">
+            {redFlags.map((rf, i) => (
+              <div key={i} className="fd" style={{ '--c': 'var(--risk-critical)' }}>
+                <div className="fd-head"><span className="badge badge-CRITICAL">{prettyCategory(rf.type)}</span></div>
+                {rf.evidence && <blockquote>“{rf.evidence}”</blockquote>}
+                {rf.note && <p>{rf.note}</p>}
+              </div>
+            ))}
+          </div>
+        </Box>
+      )}
+
+      {coaching.length > 0 && (
+        <Box icon={ListChecks} title="Coaching (Hinglish)" count={coaching.length}>
+          <div className="fds">
+            {coaching.map((c, i) => (
+              <div key={i} className="fd" style={{ '--c': 'var(--risk-medium)' }}>
+                <div className="fd-head"><b>{prettyCategory(c.parameter)}</b></div>
+                {c.agent_said && <blockquote>Agent said: “{c.agent_said}”</blockquote>}
+                {c.should_say && <p><b>Should say:</b> “{c.should_say}”</p>}
+                {c.tip && <p className="muted">Tip: {c.tip}</p>}
+              </div>
+            ))}
+          </div>
+        </Box>
+      )}
+
+      {(a.best_moment?.evidence || a.worst_moment?.evidence) && (
+        <div className="two-box">
+          {a.best_moment?.evidence && (
+            <Box icon={ShieldCheck} title="Best moment">
+              <blockquote style={{ margin: '0 0 6px' }}>“{a.best_moment.evidence}”</blockquote>
+              <p className="muted">{a.best_moment.why}</p>
+            </Box>
+          )}
+          {a.worst_moment?.evidence && (
+            <Box icon={AlertTriangle} title="Worst moment">
+              <blockquote style={{ margin: '0 0 6px' }}>“{a.worst_moment.evidence}”</blockquote>
+              <p className="muted">{a.worst_moment.why}</p>
+            </Box>
+          )}
+        </div>
+      )}
+
+      <Box icon={ShieldAlert} title="Risk findings" count={findings.length}>
         {findings.length === 0 ? <div className="box-empty">No risk findings in this call.</div> : <div className="fds">{findings.map((f, i) => <Finding key={f.finding_id || i} f={f} />)}</div>}
       </Box>
 
@@ -118,18 +193,20 @@ function Analysis({ d }) {
         </Box>
       )}
 
-      <div className="two-box">
-        <Box icon={Smile} title="Sentiment">
-          <div className="kv"><span>Mood</span><div><span className="badge badge-neutral">{sent.overall_morale || '–'}</span></div></div>
-          <Chips label="Concerns" items={sent.key_grievances} />
-          <Chips label="Positives" items={sent.notable_positives} />
-          {sent.hr_worthy_notes && <p className="muted" style={{ marginTop: 6 }}>{sent.hr_worthy_notes}</p>}
-        </Box>
-        <Box icon={ListChecks} title="Verdict">
-          <div className="kv"><span>Result</span><div className="chips"><span className={`badge ${verdict.clean_day ? 'badge-CLEAN' : 'badge-warn'}`}>{verdict.clean_day ? 'Clean' : 'Flagged'}</span>{verdict.action_required && <span className="badge badge-HIGH">Action required</span>}</div></div>
-          {flagged.length > 0 && <div className="kv"><span>Areas</span><div className="chips">{flagged.map(([k, v]) => <span key={k} className={`badge badge-${v.max_severity || 'MEDIUM'}`}>{prettyCategory(k)}</span>)}</div></div>}
-        </Box>
-      </div>
+      {(sent.overall_morale || verdict.clean_day != null) && (
+        <div className="two-box">
+          <Box icon={Smile} title="Sentiment">
+            <div className="kv"><span>Mood</span><div><span className="badge badge-neutral">{cs.end || sent.overall_morale || '–'}</span></div></div>
+            <Chips label="Concerns" items={sent.key_grievances} />
+            <Chips label="Positives" items={sent.notable_positives} />
+            {sent.hr_worthy_notes && <p className="muted" style={{ marginTop: 6 }}>{sent.hr_worthy_notes}</p>}
+          </Box>
+          <Box icon={ListChecks} title="Verdict">
+            <div className="kv"><span>Result</span><div className="chips"><span className={`badge ${verdict.clean_day !== false ? 'badge-CLEAN' : 'badge-warn'}`}>{verdict.clean_day !== false ? 'Clean' : 'Flagged'}</span>{verdict.action_required && <span className="badge badge-HIGH">Action required</span>}</div></div>
+            {flagged.length > 0 && <div className="kv"><span>Areas</span><div className="chips">{flagged.map(([k, v]) => <span key={k} className={`badge badge-${v.max_severity || 'MEDIUM'}`}>{prettyCategory(k)}</span>)}</div></div>}
+          </Box>
+        </div>
+      )}
     </>
   );
 }

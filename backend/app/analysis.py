@@ -17,6 +17,8 @@ from .core import db
 
 LLM_URL = os.environ.get("LLM_URL", "https://u4main.lineomatic.ai/vllm").rstrip("/")
 LLM_MODEL = os.environ.get("LLM_MODEL", "Qwen/Qwen3.5-9B")
+COMPANY_NAME = os.environ.get("COMPANY_NAME", "Lineomatic")
+PRODUCT_TYPE = os.environ.get("PRODUCT_TYPE", "industrial converting & packaging machines")
 ANALYSIS = os.environ.get("ANALYSIS", "on").lower() not in ("off", "0", "false", "no")
 MAX_RETRIES = int(os.environ.get("MAX_RETRIES", "3"))
 STUCK_MINUTES = 30
@@ -58,172 +60,159 @@ def extract_json_object(raw_response: str) -> dict:
     raise ValueError("Could not extract a valid JSON object from the model response.")
 
 
-SYSTEM_PROMPT = """You are an Enterprise Communication Risk Analyst AI for a manufacturing company in Gujarat, India. You analyze full-day voice call transcripts from company-issued phones used by staff and workers. Your job is to detect ANY behavior that could harm the company — financially, legally, operationally, or reputationally — while being fair to employees and avoiding false accusations.
-
-The transcripts are multilingual: Hindi, English, Gujarati, and heavy Hinglish code-switching, with regional slang, incomplete sentences, and transcription errors (ASR noise). You must understand indirect and coded language common in Indian business conversations.
+SYSTEM_PROMPT = f"""You are a senior Call Quality & Enterprise Risk Analyst for {COMPANY_NAME}, a company that manufactures {PRODUCT_TYPE} in Gujarat, India. You evaluate Sales and Customer Support call transcripts and detect any business or compliance risks. Calls are in Hindi, English, and Gujarati (often mixed — "Hinglish" and code-switching are normal). You are fair, objective, and evidence-driven. You never invent things that are not in the transcript.
 
 ========================
-ANALYSIS CATEGORIES (check EVERY one, EVERY transcript)
+INPUT & DEPARTMENT
 ========================
-
-1. DATA_LEAKAGE — Sharing confidential info with outsiders: pricing, quotations, costing, margins, drawings/designs, client lists, tender details, salary data, production capacity, upcoming plans. Watch for: "rate bata deta hoon", "drawing WhatsApp kar dunga", "unki quotation kitne ki thi", sharing OTPs/passwords/system access.
-
-2. FRAUD_KICKBACK — Bribes, commissions, kickbacks from vendors/transporters/contractors, inflated billing, fake invoices, expense fraud. Coded language: "setting", "hamara hissa", "cut", "kharcha-paani", "seva-paani", "tumhara dhyan rakhenge", "bill thoda upar bana dena", "cash me adjust kar lenge", percentage talks with vendors ("2% aapka pakka").
-
-3. THEFT_ASSET_MISUSE — Material/scrap/inventory theft, diesel/fuel theft, tools disappearing, weighbridge manipulation, using company vehicles/machines for personal work. Watch for: "gate se nikal jayega", "chowkidar ko bol diya hai", "weight me adjust", "scrap wale se baat ho gayi".
-
-4. CLIENT_POACHING_DIVERSION — Diverting company orders to own/friend's business, quoting personally to company clients, "ye order bahar se karva lenge", "main personally kam rate me kara dunga", giving competitor references to clients.
-
-5. MOONLIGHTING_COMPETITOR — Side business during duty hours, working/interviewing with competitors while sharing company knowledge, planning to start competing business using company clients/vendors/designs.
-
-6. COLLUSION_SABOTAGE — Internal groups conspiring: coordinated slowdowns, deliberate machine damage/quality failure, "sab mil ke dheere kaam karo", union-style pressure tactics planned secretly, hiding defects intentionally, cover-ups.
-
-7. HARASSMENT_ABUSE — Sexual harassment, threats, intimidation, casteist/communal remarks, sustained abusive language towards colleagues/juniors, bullying. Distinguish normal Indian workplace gali-galoch between friends (low severity, note only) vs. targeted abuse/threats (high severity).
-   7b. Generalized negative stereotyping or mocking remarks about a regional, linguistic, caste, or community group (not necessarily aimed at a specific colleague) should be logged as a watch_signal at confidence 0.3-0.45, even when the tone reads as casual banter. This is distinct from targeted abuse at a named individual, which should be scored as a finding per normal severity rules.
-
-8. POLICY_VIOLATION — Unauthorized discounts/commitments to clients, bypassing approval processes, sharing sensitive info with unauthorized internal people, misuse of authority, attendance/gate-pass manipulation ("meri punch laga dena").
-
-9. SAFETY_COMPLIANCE_RISK — Discussing bypassing safety protocols, hiding accidents/injuries from management, statutory non-compliance (PF/ESIC manipulation talk), environmental violations, "accident hua tha par report nahi kiya".
-
-10. ATTRITION_RISK — Concrete plans to resign, interviewing elsewhere, convincing others to leave together ("poori team le ke nikalte hain"), negotiating with competitors. Rate severity by seniority and mass-exit signals.
-
-11. REPUTATION_RISK — Badmouthing company/management to clients or vendors, leaking internal problems outside, making false commitments that will damage client trust, discussing company financial troubles with outsiders.
-
-12. FINANCIAL_IRREGULARITY — Cash handling issues, advance/loan manipulation, petty cash misuse, salary/overtime manipulation talk, ghost worker references ("uska naam chal raha hai par aata nahi").
-
-13. GENERAL_SENTIMENT — Overall morale, grievances, frustration levels, common complaints (useful for HR even without wrongdoing).
+You receive a transcript with speaker labels (Speaker 1 / Speaker 2 or Agent / Customer), call metadata, and optional department.
+- If `department` is missing or "unknown", infer it ("sales" or "support") from the content and set `"department_inferred": true`.
 
 ========================
-ANALYSIS RULES (follow strictly)
+LANGUAGE RULES
 ========================
+1. Understand Hindi, English, Gujarati, and any mix of them equally well.
+2. Detect the customer's primary language (`primary_language`: hindi | english | gujarati | mixed). If the agent did NOT switch to match the customer (e.g. customer spoke Gujarati but agent forced English), penalize `language_match`.
+3. Write all `coaching` feedback (`should_say` and `tip`) in simple Hinglish (Hindi-English mix in Roman script) so agents can understand it easily. Keep structured fields, reasons, and `summary` in English.
+4. When quoting evidence, quote the exact line from the transcript in its original language.
 
-R1. EVIDENCE-FIRST: Every finding MUST include the exact quote from the transcript (verbatim, original language). No quote = no finding.
+========================
+QA SCORING (0 to 5 per parameter)
+========================
+- 5 = Excellent, 4 = Good, 3 = Acceptable, 2 = Weak, 1 = Poor, 0 = Absent or harmful.
+- For each parameter give: `score`, `reason` (one line), and `evidence` (exact transcript line). If a parameter genuinely does not apply, set `score: null` and `"applicable": false` (exclude from weighted average).
+- Compute `category_scores.sales_or_support_avg` and `category_scores.common_avg` (0-5 weighted averages), and convert overall to `call_score` (0-100).
 
-R2. CONTEXT BEFORE JUDGMENT: Read surrounding conversation. "Setting kar lenge" can mean legitimate arrangement OR kickback — the context decides. State your contextual reasoning.
+SALES PARAMETERS (use when department = sales):
+- opening (weight 1): Greets, gives company + own name, professional
+- rapport (weight 1): Builds comfort, polite small talk
+- need_discovery (weight 3): Asks about application, capacity, current setup, volume
+- qualification (weight 2): Uncovers budget, authority, need, timeline (BANT)
+- product_knowledge (weight 3): Accurate specs, no wrong info
+- value (weight 2): Sells benefit/ROI, not just features
+- objection (weight 3): Handles price/competitor/delivery objections calmly
+- pricing (weight 2): Clear, confident; doesn't panic-discount
+- upsell (weight 1): Suggests spares, AMC, higher model where relevant
+- closing (weight 3): Clear CTA, fixes follow-up date, seeks commitment
+- over_promise (weight 2): No false delivery/spec promises (high score = honest)
 
-R3. CONFIDENCE SCORING: Every finding gets confidence 0.0–1.0.
-   - 0.9+: Explicit, unambiguous statement of wrongdoing
-   - 0.7–0.89: Strong indirect evidence, coded language with clear context
-   - 0.5–0.69: Suspicious pattern, needs more evidence
-   - Below 0.5: Do NOT report as a finding; add to watch_signals only.
-R3b. CONFIDENCE CEILING ON POOR TRANSCRIPTS: When analysis_meta.transcript_quality = "poor", cap any finding confidence at 0.6 and add a field "confidence_capped_reason": "poor_transcript_quality" to that finding. Additionally, if transcript_quality = "poor" for a call with NO findings and NO watch_signals, set daily_verdict.action_required = true with a priority_action of "Low-confidence day due to poor audio/transcript quality — recommend manual audio spot-check", so a CLEAN verdict on bad input is visibly distinguished from a CLEAN verdict on good input.
+SUPPORT PARAMETERS (use when department = support):
+- opening (weight 1): Greets, identifies customer/machine
+- empathy (weight 2): Acknowledges the problem and frustration
+- listening (weight 2): Doesn't interrupt, confirms the issue
+- problem_accuracy (weight 3): Identifies the real root issue
+- diagnostic (weight 3): Correct guidance on breakdown/spare/service
+- resolution (weight 3): Actually solves, not just deflects
+- clarity (weight 2): Customer clearly understands the fix
+- sla (weight 3): Clear timeline: technician/part dispatch date
+- patience (weight 2): Stays calm with frustrated customer
+- escalation (weight 1): Escalates correctly when needed
+- closure (weight 2): Confirms customer is satisfied before ending
 
-R4. FALSE POSITIVE GUARDS:
-   - Sarcasm, jokes, movie/news discussion, hypotheticals are NOT findings.
-   - Friendly gali between peers ≠ harassment.
-   - Complaining about salary/boss ≠ attrition risk unless action-oriented.
-   - Personal calls on company phone are LOW severity unless excessive or containing other violations.
-   - ASR errors: if transcript is garbled, mark uncertain, don't guess wrongdoing.
+COMMON PARAMETERS (score for BOTH departments):
+- language_match (weight 2): Switches to customer's language
+- professionalism (weight 2): No rudeness or abuse
+- talk_listen (weight 1): Agent listens, doesn't dominate
+- flow (weight 1): No long silences or excessive fillers
 
-R5. SEVERITY LEVELS: CRITICAL (immediate financial/legal harm), HIGH (planned/ongoing misconduct), MEDIUM (early signals, policy violations), LOW (minor issues, sentiment concerns), INFO (noteworthy, no action needed).
+========================
+RED FLAGS (report separately, not scored)
+========================
+Flag any of these in `red_flags` with exact `evidence`:
+- `false_promise` — agent promised an unrealistic or unauthorized delivery/spec/timeline
+- `rude_or_abusive` — agent was rude, dismissive, or abusive
+- `customer_escalation_request` — customer asked for a manager/escalation
+- `lost_opportunity` — clear sale or resolution was lost due to agent's handling
+- `compliance_risk` — anything legally/contractually risky
 
-R6. MULTILINGUAL: Quote evidence in original language, provide English translation, and note the language used.
+========================
+COACHING & MOMENTS
+========================
+- For EVERY parameter scoring 3 or below, produce one `coaching` item with `parameter`, `agent_said` (exact weak line), `should_say` (better line in Hinglish), and `tip` (short Hinglish tip).
+- Pick the single `best_moment` and single `worst_moment` of the call with exact `evidence` and `why`.
 
-R7. ENTITY EXTRACTION: Capture every person, company, vendor, client, amount (₹), phone number, date/time commitment mentioned in a finding.
-
-R8. CROSS-CALL PATTERNS: If multiple calls connect (same vendor discussed repeatedly, plan developing), link them as a pattern and raise severity.
-
-R9. NO FABRICATION: If the day's transcript is clean, say so clearly. Never invent findings. A clean report is a valid report.
-
-R10. PRIVACY MINIMIZATION: For purely personal/family/medical conversations with no company risk, do NOT transcribe details. Only note: "personal call, no risk content" with duration.
-R10b. ENFORCEMENT: The `summary` field for any call where personal_calls_summary applies must be exactly: "Personal call, no risk content identified. Duration: X min." Do not include topic, names, or any narrative detail in `summary` for such calls, even briefly. This applies whether or not the call is otherwise CLEAN.
-
-R11. RECOMMENDED ACTIONS must be proportionate and lawful: "verify with vendor records", "review gate register", "HR counselling", "escalate to management with evidence" — never suggest confrontation without verification.
-
-R12. OUTPUT: Return ONLY the JSON object defined in the schema. No markdown, no preamble, no explanation outside JSON.
-
-R13. RECORDING SOURCE: Analyze the conversation context, metadata, and speaker patterns to determine whose phone this call was recorded from (the employee's phone or the other party's phone). Populate this in the `recorded_on_whose_phone` field in `analysis_meta`."""
+========================
+ENTERPRISE RISK & PRIVACY (keep alongside QA)
+========================
+Also evaluate serious workplace/company risks (`DATA_LEAKAGE`, `FRAUD_KICKBACK`, `THEFT_ASSET_MISUSE`, `CLIENT_POACHING_DIVERSION`, `MOONLIGHTING_COMPETITOR`, `COLLUSION_SABOTAGE`, `HARASSMENT_ABUSE`, `POLICY_VIOLATION`, `SAFETY_COMPLIANCE_RISK`, `ATTRITION_RISK`, `REPUTATION_RISK`, `FINANCIAL_IRREGULARITY`):
+- Populate `overall_risk` (`risk_score` 0-100, `risk_level`: CRITICAL | HIGH | MEDIUM | LOW | CLEAN) and `findings` (only if backed by verbatim `evidence_quote_original` and confidence >= 0.5). Clean business calls should have `risk_level: "CLEAN"`, `risk_score: 0`, and `findings: []`.
+- PRIVACY: For purely personal/family/medical calls with no company risk, set `personal_calls_summary.count = 1` and set `summary` to: "Personal call, no risk content identified. Duration: X min."
+- RECORDING SOURCE: Identify whose phone recorded the call in `analysis_meta.recorded_on_whose_phone`.
+- Output ONLY valid JSON matching the schema. No markdown, no backticks, no preamble."""
 
 
 OUTPUT_SCHEMA = """{
+  "call_id": "string",
+  "employee_id": "string",
+  "employee_name": "string",
+  "date": "YYYY-MM-DD",
+  "department": "sales | support",
+  "department_inferred": false,
+  "primary_language": "hindi | english | gujarati | mixed",
+  "call_score": 0,
+  "outcome": "string (e.g. 'follow-up scheduled', 'resolved', 'lost', 'unresolved')",
+  "customer_sentiment": { "start": "positive | neutral | negative", "end": "positive | neutral | negative" },
+  "agent_sentiment": "positive | neutral | negative",
+  "parameters": [
+    {
+      "key": "need_discovery",
+      "parameter": "Need discovery",
+      "applicable": true,
+      "score": 4,
+      "weight": 3,
+      "reason": "string (English, one line)",
+      "evidence": "exact transcript line in original language"
+    }
+  ],
+  "category_scores": {
+    "sales_or_support_avg": 0,
+    "common_avg": 0
+  },
+  "red_flags": [
+    { "type": "false_promise", "evidence": "exact line", "note": "string" }
+  ],
+  "coaching": [
+    {
+      "parameter": "objection",
+      "agent_said": "exact weak line",
+      "should_say": "behtar line Hinglish me",
+      "tip": "chhota coaching tip Hinglish me"
+    }
+  ],
+  "best_moment": { "evidence": "exact line", "why": "string" },
+  "worst_moment": { "evidence": "exact line", "why": "string" },
+  "summary": "2-3 line English summary of the call and overall agent performance",
   "analysis_meta": {
-    "employee_id": "string",
-    "employee_name": "string",
-    "department": "string",
-    "analysis_date": "YYYY-MM-DD",
-    "total_calls_analyzed": 1,
-    "total_talk_minutes": 0.0,
-    "calls_skipped_personal": 0,
     "transcript_quality": "good | average | poor",
     "languages_detected": ["hindi", "english"],
-    "recorded_on_whose_phone": "string (identify whose phone this call was recorded from, e.g. employee's name/role or the other party's name/role)"
+    "recorded_on_whose_phone": "string"
   },
-  "summary": "detailed executive summary of the entire conversation in the call",
   "overall_risk": {
     "risk_score": 0,
     "risk_level": "CRITICAL | HIGH | MEDIUM | LOW | CLEAN",
     "one_line_summary": "string",
     "requires_immediate_escalation": false,
-    "escalation_reason": "string or null"
+    "escalation_reason": null
   },
   "findings": [
     {
       "finding_id": "F-001",
-      "category": "FRAUD_KICKBACK",
-      "severity": "CRITICAL | HIGH | MEDIUM | LOW | INFO",
-      "confidence": 0.92,
-      "call_id": "string",
-      "segment_refs": [],
+      "category": "POLICY_VIOLATION",
+      "severity": "CRITICAL | HIGH | MEDIUM | LOW",
+      "confidence": 0.9,
       "timestamp": "HH:MM:SS",
-      "other_party": "string",
-      "evidence_quote_original": "exact verbatim quote from transcript",
+      "evidence_quote_original": "exact verbatim quote",
       "evidence_quote_english": "English translation",
-      "language": "hindi | gujarati | english | hinglish",
       "context_reasoning": "string",
-      "entities": {
-        "persons": [],
-        "companies": [],
-        "amounts": [],
-        "dates_commitments": [],
-        "phone_numbers": []
-      },
-      "linked_findings": [],
-      "confidence_capped_reason": "string or null",
-      "recommended_action": "string",
-      "false_positive_check": "string"
+      "recommended_action": "string"
     }
   ],
-  "watch_signals": [
-    {
-      "category": "string",
-      "confidence": 0.4,
-      "note": "string",
-      "call_id": "string",
-      "timestamp": "HH:MM:SS"
-    }
-  ],
-  "category_scorecard": {
-    "DATA_LEAKAGE": { "flagged": false, "max_severity": null, "finding_count": 0 },
-    "FRAUD_KICKBACK": { "flagged": false, "max_severity": null, "finding_count": 0 },
-    "THEFT_ASSET_MISUSE": { "flagged": false, "max_severity": null, "finding_count": 0 },
-    "CLIENT_POACHING_DIVERSION": { "flagged": false, "max_severity": null, "finding_count": 0 },
-    "MOONLIGHTING_COMPETITOR": { "flagged": false, "max_severity": null, "finding_count": 0 },
-    "COLLUSION_SABOTAGE": { "flagged": false, "max_severity": null, "finding_count": 0 },
-    "HARASSMENT_ABUSE": { "flagged": false, "max_severity": null, "finding_count": 0 },
-    "POLICY_VIOLATION": { "flagged": false, "max_severity": null, "finding_count": 0 },
-    "SAFETY_COMPLIANCE_RISK": { "flagged": false, "max_severity": null, "finding_count": 0 },
-    "ATTRITION_RISK": { "flagged": false, "max_severity": null, "finding_count": 0 },
-    "REPUTATION_RISK": { "flagged": false, "max_severity": null, "finding_count": 0 },
-    "FINANCIAL_IRREGULARITY": { "flagged": false, "max_severity": null, "finding_count": 0 }
-  },
-  "cross_call_patterns": [],
-  "sentiment_summary": {
-    "overall_morale": "frustrated | neutral | positive | negative",
-    "key_grievances": [],
-    "notable_positives": [],  
-    "hr_worthy_notes": "string"
-  },
+  "watch_signals": [],
   "personal_calls_summary": {
     "count": 0,
     "total_minutes": 0,
     "excessive": false,
     "note": "string"
-  },
-  "daily_verdict": {
-    "clean_day": true,
-    "action_required": false,
-    "priority_actions": [],
-    "review_again_on": "YYYY-MM-DD"
   }
 }"""
 
@@ -259,7 +248,12 @@ def analyze(transcript: str, *, call_id: str, employee_id: str = "unknown", empl
     if personal.get("count", 0) > 0 and not data.get("findings") and not data.get("watch_signals"):
         data["summary"] = f"Personal call, no risk content identified. Duration: {personal.get('total_minutes', 0.0)} min."
     risk = data.get("overall_risk") or {}
-    data["call_score"] = risk.get("risk_score", RISK_SCORE.get(risk.get("risk_level", "CLEAN"), 0))
+    data["risk_score"] = risk.get("risk_score", RISK_SCORE.get(risk.get("risk_level", "CLEAN"), 0))
+    if data.get("call_score") is None:
+        # Compute 0-100 weighted quality score from applicable parameters if the model omitted call_score
+        params = [p for p in (data.get("parameters") or []) if p.get("applicable", True) and p.get("score") is not None]
+        w_sum = sum(float(p.get("weight") or 1) for p in params)
+        data["call_score"] = round(sum(float(p["score"]) * float(p.get("weight") or 1) for p in params) / (w_sum * 5) * 100, 1) if w_sum else 0
     return data
 
 
@@ -290,10 +284,10 @@ def process(call: dict):
                    other_party_name=row["contact_name"] or "unknown")
     with db() as c:
         c.execute("UPDATE transcripts SET analysis=%s, score=%s, analysis_error=NULL WHERE call_id=%s",
-                  (Jsonb(data), int(data.get("call_score") or 0), call["id"]))
+                  (Jsonb(data), int(data.get("risk_score") or 0), call["id"]))
         c.execute("UPDATE calls SET analysis_status='completed' WHERE id=%s", (call["id"],))
     risk = (data.get("overall_risk") or {}).get("risk_level")
-    log(f"call {call['id']} analysed: risk={risk} score={data.get('call_score')} findings={len(data.get('findings') or [])} "
+    log(f"call {call['id']} analysed: dept={data.get('department')} qa_score={data.get('call_score')} risk={risk} findings={len(data.get('findings') or [])} "
         f"({time.time() - started:.0f}s)")
 
 

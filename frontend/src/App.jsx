@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { ChevronRight, LayoutDashboard, Menu, Moon, PhoneCall, ShieldAlert, Sun } from 'lucide-react';
-import { SCHEMES, useTheme } from './hooks/useTheme';
-import Dashboard from './pages/Dashboard';
-import Calls from './pages/Calls';
+import { DESIGNS, SCHEMES, useTheme } from './hooks/useTheme';
 import CallDetail from './pages/CallDetail';
+import { CallsPage, DashboardPage } from './pages/designs';
 
 const TITLES = [
   [/^\/calls\/\d+/, 'Call details', 'Recording, transcript and risk analysis'],
@@ -13,7 +12,7 @@ const TITLES = [
 ];
 
 function Layout() {
-  const { theme, toggle, scheme, setScheme } = useTheme();
+  const { theme, toggle, scheme, setScheme, design, setDesign } = useTheme();
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
   const [tick, setTick] = useState(0);
@@ -43,7 +42,13 @@ function Layout() {
           <NavLink to="/calls"><PhoneCall size={17} /> Calls</NavLink>
         </nav>
         <div className="sidebar-foot">
-          <div>
+          <label className="design-pick">
+            <span className="nav-label">Design</span>
+            <select className="select" value={design} onChange={(e) => setDesign(e.target.value)} aria-label="Choose the app design">
+              {DESIGNS.map((d) => <option key={d.id || 'standard'} value={d.id}>{d.label}</option>)}
+            </select>
+          </label>
+          <div className="appearance">
             <div className="nav-label" style={{ padding: '0 0 8px' }}>Appearance</div>
             <div className="swatches" role="group" aria-label="Colour scheme">
               {SCHEMES.map((s) => (
@@ -77,7 +82,7 @@ function Layout() {
           </nav>
         </header>
         <main className={`content ${pathname === '/' ? 'tight' : ''}`}>
-          <Outlet context={{ tick, refresh }} />
+          <Outlet context={{ tick, refresh, design }} />
         </main>
       </div>
 
@@ -89,10 +94,10 @@ export default function App() {
   return (
     <Routes>
       <Route element={<Layout />}>
-        <Route index element={<Dashboard />} />
-        <Route path="calls" element={<Calls />} />
+        <Route index element={<DashboardPage />} />
+        <Route path="calls" element={<CallsPage />} />
         <Route path="calls/:id" element={<CallDetail />} />
-        <Route path="*" element={<Dashboard />} />
+        <Route path="*" element={<DashboardPage />} />
       </Route>
     </Routes>
   );

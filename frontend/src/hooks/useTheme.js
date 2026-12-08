@@ -8,6 +8,17 @@ export const SCHEMES = [
   { id: 'ink', label: 'Ink' },
 ];
 
+/** Whole-app designs. '' is the original design and is never changed by the others. */
+export const DESIGNS = [
+  { id: '', label: '1 · Standard' },
+  { id: 'classic', label: '2 · Classic ERP' },
+  { id: 'soft', label: '3 · Soft cards' },
+  { id: 'topnav', label: '4 · Top menu' },
+  { id: 'minimal', label: '5 · Minimal' },
+  { id: 'bold', label: '6 · Bold' },
+  { id: 'erp', label: '7 · Agentic-ERP' },
+];
+
 const read = (k, fallback) => {
   try { return localStorage.getItem(k) ?? fallback; } catch { return fallback; }
 };
@@ -30,6 +41,16 @@ export function useTheme() {
     try { localStorage.setItem('colorScheme', scheme); } catch { /* storage blocked */ }
   }, [scheme]);
 
+  const [design, setDesign] = useState(() => {
+    const v = read('uiDesign', '');
+    return DESIGNS.some((d) => d.id === v) ? v : '';
+  });
+  useEffect(() => {
+    const d = document.documentElement;
+    if (design) d.dataset.ui = design; else delete d.dataset.ui;
+    try { localStorage.setItem('uiDesign', design); } catch { /* storage blocked */ }
+  }, [design]);
+
   const toggle = useCallback(() => setThemeState((t) => (t === 'dark' ? 'light' : 'dark')), []);
-  return { theme, toggle, scheme, setScheme: setSchemeState };
+  return { theme, toggle, scheme, setScheme: setSchemeState, design, setDesign };
 }

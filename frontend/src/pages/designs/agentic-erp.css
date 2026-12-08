@@ -1,0 +1,118 @@
+/* ======================= Design 7 · Agentic-ERP =======================
+   Copied from the Agentic ERP frontend (branch prod/hr-live-merge-with-admin-merge-with-hr-live):
+   black sidebar with the cyan accent #02F4F5, zinc panels, Inter, cyan section labels,
+   rounded-xl menu items (hover cyan/10, active cyan/20), ag-grid style tables (48px rows, zebra).
+   Every rule is scoped to html[data-ui=erp], so designs 1-6 are untouched. */
+
+/* ---------- tokens: light (ERP light mode) ---------- */
+html[data-ui=erp]:root {
+  --brand-300: 103 249 250; --brand-400: 2 244 245; --brand-500: 2 196 197; --brand-600: 2 196 197; --brand-700: 10 120 121; --brand-900: 6 70 71; --brand-950: 3 40 41;
+  --background: 245 245 247;   /* #f5f5f7 bg-secondary */
+  --foreground: 34 34 34;      /* #222222 text-primary */
+  --card: 255 255 255; --popover: 255 255 255;
+  --muted: 244 244 245;        /* zinc-100 */
+  --muted-foreground: 102 102 102; /* #666666 text-secondary */
+  --accent: 238 238 238;       /* table hover #EEEEEE */
+  --secondary: 228 228 231;
+  --border: 229 231 235;       /* gray-200 */
+  --border-strong: 212 212 216;
+  --input: 161 161 170;
+  --sidebar: 0 0 0;
+  --primary: 2 196 197;        /* btn-agent light #02c4c5 */
+  --primary-foreground: 0 0 0; /* ERP CTA: black text on cyan */
+  --primary-subtle: 224 250 250;
+  --primary-strong: 10 120 121; /* readable cyan for text on white */
+  --ring: 2 196 197;
+  --radius: 12px;
+  --shadow: 0 1px 2px rgb(0 0 0 / .05);
+  --erp-cyan: 2 244 245;
+  --erp-th: 248 248 248; --erp-zebra: 248 248 248; --erp-row: 224 224 224;
+}
+/* ---------- tokens: dark (the ERP default) ---------- */
+html.dark[data-ui=erp]:root {
+  --background: 26 26 26;      /* body #1a1a1a */
+  --foreground: 249 249 249;   /* #f9f9f9 */
+  --card: 24 24 27;            /* zinc-900 */
+  --popover: 39 39 42;
+  --muted: 39 39 42;           /* zinc-800 */
+  --muted-foreground: 160 160 168;
+  --accent: 42 42 42;          /* table hover #2A2A2A */
+  --secondary: 39 39 42;
+  --border: 39 39 42;          /* zinc-800 */
+  --border-strong: 63 63 70;   /* zinc-700 */
+  --input: 82 82 91;
+  --primary: 2 244 245;        /* #02F4F5 */
+  --primary-foreground: 0 0 0;
+  --primary-subtle: 2 244 245;
+  --primary-strong: 2 244 245;
+  --ring: 2 244 245;
+  --shadow: none;
+  --erp-th: 30 30 30; --erp-zebra: 30 30 30; --erp-row: 66 66 66;
+}
+
+/* ---------- sidebar: always black, cyan accents (sidebarV2) ---------- */
+[data-ui=erp] .sidebar { background: #000; color: #fff; border-right: 1px solid rgb(var(--erp-cyan) / .15); }
+[data-ui=erp] .sidebar::before { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to bottom, rgb(var(--erp-cyan) / .1), transparent 45%, rgb(var(--erp-cyan) / .05)); }
+[data-ui=erp] .sidebar > * { position: relative; }
+[data-ui=erp] .sidebar-brand strong { color: rgb(var(--erp-cyan)); font-weight: 700; }
+[data-ui=erp] .sidebar-brand span { color: #a1a1aa; }
+[data-ui=erp] .logo { background: rgb(var(--erp-cyan)); color: #000; border-radius: 12px; box-shadow: 0 0 18px rgb(var(--erp-cyan) / .35); }
+[data-ui=erp] .sidebar .nav-label { font-size: 11px; letter-spacing: .1em; color: rgb(var(--erp-cyan) / .7); }
+[data-ui=erp] .nav a { color: #fff; border-radius: 12px; font-size: 14px; position: relative; overflow: hidden; }
+[data-ui=erp] .nav a svg { color: #fff; }
+[data-ui=erp] .nav a:hover { background: rgb(var(--erp-cyan) / .1); color: #fff; }
+[data-ui=erp] .nav a:hover::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to right, rgb(var(--erp-cyan) / .2), transparent); pointer-events: none; }
+[data-ui=erp] .nav a.active, .dark[data-ui=erp] .nav a.active { background: rgb(var(--erp-cyan) / .2); color: #fff; }
+[data-ui=erp] .sidebar-foot { border-top: 1px solid rgb(var(--erp-cyan) / .2); backdrop-filter: blur(4px); }
+[data-ui=erp] .sidebar .select { background: #28292c; border-color: #3f3f46; color: #fff; border-radius: 12px; }
+[data-ui=erp] .sidebar .select:focus { outline: 2px solid rgb(var(--erp-cyan) / .5); border-color: rgb(var(--erp-cyan) / .6); }
+[data-ui=erp] .sidebar .btn { background: #28292c; border-color: #3f3f46; color: #fff; }
+[data-ui=erp] .sidebar .btn:hover { background: #3f3f46; }
+[data-ui=erp] .swatch { border-color: #000; }
+
+/* ---------- header ---------- */
+[data-ui=erp] .topbar { background: rgb(var(--card)); backdrop-filter: none; border-bottom-color: rgb(var(--border)); }
+[data-ui=erp] .crumbs b { color: rgb(var(--primary-strong)); font-weight: 600; }
+
+/* ---------- panels and cards ---------- */
+[data-ui=erp] .card { border-radius: 12px; }
+[data-ui=erp] .hero-top { background: linear-gradient(90deg, rgb(var(--erp-cyan) / .12), transparent 65%); }
+[data-ui=erp] .hero-mark { border-color: rgb(var(--erp-cyan) / .4); color: rgb(var(--primary-strong)); box-shadow: 0 0 16px rgb(var(--erp-cyan) / .25); }
+[data-ui=erp] .hero h1, [data-ui=erp] .page-head h1 { font-weight: 700; }
+[data-ui=erp] .hc-v { font-weight: 600; }
+[data-ui=erp] .eyebrow { color: rgb(var(--muted-foreground)); }
+[data-ui=erp] .hc .eyebrow svg, [data-ui=erp] .box-t svg { color: rgb(var(--primary-strong)); opacity: 1; }
+[data-ui=erp] .tile-ic { background: rgb(var(--erp-cyan) / .14); color: rgb(var(--primary-strong)); border-radius: 12px; }
+[data-ui=erp] .tile:hover { border-color: rgb(var(--erp-cyan) / .6); }
+[data-ui=erp] .box-links a, [data-ui=erp] .hero-sub a, [data-ui=erp] .xlink { color: rgb(var(--primary-strong)); }
+[data-ui=erp] .pill { background: rgb(var(--erp-cyan) / .12); color: rgb(var(--primary-strong)); }
+[data-ui=erp] .ini { background: rgb(var(--erp-cyan) / .14); color: rgb(var(--primary-strong)); }
+[data-ui=erp] .flagged { border-color: rgb(var(--border)); }
+[data-ui=erp] .cal-d.today { outline-color: rgb(var(--erp-cyan)); }
+
+/* ---------- controls (shadcn sizes from the ERP) ---------- */
+[data-ui=erp] .btn { border-radius: 6px; }
+[data-ui=erp] .btn-primary { background: rgb(var(--primary)); border-color: rgb(var(--primary)); color: #000; }
+[data-ui=erp] .input, [data-ui=erp] .select, [data-ui=erp] .search { border-radius: 8px; }
+[data-ui=erp] .search:focus-within, [data-ui=erp] .input:focus, [data-ui=erp] .select:focus { border-color: rgb(var(--erp-cyan) / .7); outline: 2px solid rgb(var(--erp-cyan) / .35); }
+.dark[data-ui=erp] .search, .dark[data-ui=erp] .input, .dark[data-ui=erp] .select { background: #27272a; border-color: #3f3f46; }
+[data-ui=erp] .seg { background: rgb(var(--muted)); border-color: transparent; padding: 3px; border-radius: 8px; }
+[data-ui=erp] .seg button { border-radius: 6px; }
+[data-ui=erp] .seg button[aria-pressed=true] { background: rgb(var(--card)); color: rgb(var(--foreground)); box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
+.dark[data-ui=erp] .seg button[aria-pressed=true] { background: rgb(var(--erp-cyan) / .2); color: #fff; }
+[data-ui=erp] .risk-tabs button[aria-selected=true] { border-bottom-color: rgb(var(--erp-cyan)); }
+[data-ui=erp] .risk-tabs button[aria-selected=true] span { background: rgb(var(--erp-cyan) / .16); color: rgb(var(--primary-strong)); }
+[data-ui=erp] .tab[aria-selected=true] { color: rgb(var(--primary-strong)); border-bottom-color: rgb(var(--erp-cyan)); }
+
+/* ---------- tables: ag-grid quartz look (48px rows, zebra, no vertical borders) ---------- */
+[data-ui=erp] .dt th { background: rgb(var(--erp-th)); color: rgb(var(--foreground)); font-weight: 600; height: 48px; padding: 0 16px; border-bottom: 1px solid rgb(var(--erp-row)); }
+[data-ui=erp] .dt td { padding: 12px 16px; border-bottom: 1px solid rgb(var(--erp-row)); }
+[data-ui=erp] .dt th:first-child, [data-ui=erp] .dt td:first-child { padding-left: 16px; }
+[data-ui=erp] .dt th:last-child, [data-ui=erp] .dt td:last-child { padding-right: 16px; }
+[data-ui=erp] .dt tbody tr:nth-child(even) td { background: rgb(var(--erp-zebra)); }
+[data-ui=erp] .dt tbody tr:hover td { background: rgb(var(--accent)); }
+[data-ui=erp] .dt-wrap { padding: 0; }
+[data-ui=erp] .dt-scroll thead th { background: rgb(var(--erp-th)); }
+
+/* ---------- cyan thin scrollbars, like the ERP ---------- */
+[data-ui=erp] * { scrollbar-width: thin; scrollbar-color: rgb(var(--erp-cyan) / .6) transparent; }

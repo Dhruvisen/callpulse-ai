@@ -229,6 +229,59 @@ def dashboard_summary(
             n = (e - s_).days + 1
             period["prev"] = None if start == "all" else period_totals(s_ - _dt.timedelta(days=n), s_ - _dt.timedelta(days=1))
 
+        # Call-intelligence breakdown (supports new QA schema + legacy call_classification fallback)
+        day_col = "(c.created_at AT TIME ZONE 'Asia/Kolkata')::date"
+        where_rng = f"{day_col} BETWEEN %s AND %s" if rng is not None else "TRUE"
+        rng_params = (rng[0] or (_dt.date.fromisoformat(first_day) if first_day else rng[1]), rng[1]) if rng is not None else ()
+        cls = "t.analysis->'call_classification'"
+        q_expr = f"COALESCE(NULLIF(t.analysis->>'call_score', ''), {cls}->>'quality_score')"
+        dept_expr = f"LOWER(COALESCE(NULLIF(t.analysis->>'department', ''), {cls}->>'department', ''))"
+        sent_expr = f"""COALESCE(
+            NULLIF(t.analysis->'customer_sentiment'->>'end', ''),
+            NULLIF({cls}->>'customer_sentiment_end', ''),
+            CASE t.analysis->'sentiment_summary'->>'overall_morale'
+                WHEN 'positive' THEN 'positive' WHEN 'negative' THEN 'negative'
+                WHEN 'frustrated' THEN 'negative' WHEN 'neutral' THEN 'neutral' ELSE NULL END
+        )"""
+        sales_ready_expr = f"""(
+            EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(t.analysis->'parameters', '[]'::jsonb)) p
+                    WHERE p->>'key' = 'closing' AND (p->>'score') ~ '^[0-9]+(\\.[0-9]+)?$' AND (p->>'score')::numeric >= 4)
+            OR (({cls}->>'sales_closing_score') ~ '^[0-9]+$' AND ({cls}->>'sales_closing_score')::int >= 4)
+        )"""
+        sup_resolved_expr = f"""(
+            LOWER(COALESCE(t.analysis->>'outcome', '')) ~ 'resolv'
+            OR LOWER(COALESCE({cls}->>'support_outcome', '')) = 'resolved'
+        )"""
+        intel = c.execute(f"""
+            SELECT
+                COUNT(*) FILTER (WHERE c.analysis_status = 'completed')::int AS completed,
+                COUNT(*) FILTER (WHERE c.analysis_status = 'processing' OR c.transcript_status = 'processing')::int AS processing,
+                COUNT(*) FILTER (WHERE c.analysis_status = 'pending' AND c.transcript_status != 'processing')::int AS pending,
+                COUNT(*) FILTER (WHERE c.analysis_status = 'failed' OR c.transcript_status = 'failed')::int AS failed,
+                COALESCE(ROUND(AVG(({q_expr})::numeric)
+                    FILTER (WHERE c.analysis_status = 'completed' AND ({q_expr}) ~ '^[0-9]+(\\.[0-9]+)?$'), 1), 0)::float AS avg_quality_score,
+                COUNT(*) FILTER (WHERE c.analysis_status = 'completed' AND ({q_expr}) ~ '^[0-9]+(\\.[0-9]+)?$')::int AS quality_scored_calls,
+                COUNT(*) FILTER (WHERE c.analysis_status = 'completed' AND {dept_expr} = 'sales')::int AS sales_total,
+                COUNT(*) FILTER (WHERE c.analysis_status = 'completed' AND {dept_expr} = 'sales' AND {sales_ready_expr})::int AS sales_ready,
+                COUNT(*) FILTER (WHERE c.analysis_status = 'completed' AND {dept_expr} = 'support')::int AS support_total,
+                COUNT(*) FILTER (WHERE c.analysis_status = 'completed' AND {dept_expr} = 'support' AND {sup_resolved_expr})::int AS support_resolved,
+                COUNT(*) FILTER (WHERE c.analysis_status = 'completed' AND {sent_expr} = 'positive')::int AS sent_pos,
+                COUNT(*) FILTER (WHERE c.analysis_status = 'completed' AND {sent_expr} = 'neutral')::int AS sent_neu,
+                COUNT(*) FILTER (WHERE c.analysis_status = 'completed' AND {sent_expr} = 'negative')::int AS sent_neg,
+                COALESCE(SUM(jsonb_array_length(COALESCE(t.analysis->'red_flags', '[]'::jsonb))) FILTER (WHERE c.analysis_status = 'completed'), 0)::int AS red_flag_count
+            FROM calls c
+            LEFT JOIN transcripts t ON t.call_id = c.id
+            WHERE {where_rng}
+        """, rng_params).fetchone()
+        rf_rows = c.execute(f"""
+            SELECT COALESCE(rf->>'type', 'flag') AS category, COUNT(*)::int AS count
+            FROM calls c JOIN transcripts t ON t.call_id = c.id,
+                 jsonb_array_elements(COALESCE(t.analysis->'red_flags', '[]'::jsonb)) AS rf
+            WHERE c.analysis_status = 'completed' AND {where_rng}
+            GROUP BY 1 ORDER BY count DESC LIMIT 6
+        """, rng_params).fetchall()
+        intel["red_flag_types"] = rf_rows
+
     return {
         "stats": stats,
         "risk_distribution": risk_distribution,
@@ -236,6 +289,7 @@ def dashboard_summary(
         "daily_trend": trend_rows,
         "first_day": first_day,
         "period": period if rng is not None else None,
+        "intelligence": intel,
     }
 
 
