@@ -69,7 +69,7 @@
 .sf-level b { font-size: 32px; font-weight: 700; letter-spacing: -.03em; line-height: 1.1; }
 .sf-level-l { font-weight: 600; font-size: 14px; }
 .sf-level small { font-size: 12px; color: rgb(var(--muted-foreground)); }
-.sf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
+.sf-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .sf-call { background: rgb(var(--card)); border-radius: 22px; padding: 18px 20px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 12px; position: relative; overflow: hidden; transition: transform .15s; }
 .sf-call::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 0; }
 .sf-call:hover { transform: translateY(-2px); }
@@ -91,6 +91,7 @@
 .sf-bar .seg button { border-radius: 999px; padding: 8px 14px; font-size: 13px; }
 .sf .k-pager { padding: 0; }
 @media (max-width: 1300px) { .sf-pills, .sf-levels { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 1100px) { .sf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .sf-pills, .sf-levels { grid-template-columns: repeat(2, minmax(0, 1fr)); } .sf-grid { grid-template-columns: 1fr; } }
 
 /* =================== 4 · Briefing + inbox =================== */
@@ -153,7 +154,7 @@
 @media (max-width: 560px) { .br-lead { padding: 20px; } .br-lead h1 { font-size: 22px; } }
 
 /* =================== 5 · Minimal (editorial + timeline) =================== */
-.mn { --serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif; display: flex; flex-direction: column; gap: 34px; max-width: 1280px; }
+.mn { --serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif; display: flex; flex-direction: column; gap: 34px; width: 100%; }
 .mn-head { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
 .mn-kicker { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: rgb(var(--muted-foreground)); }
 .mn-head h1 { font-family: var(--serif); font-size: 46px; font-weight: 600; letter-spacing: -.01em; line-height: 1.1; }
@@ -229,7 +230,7 @@
 .bd-step-l svg { color: rgb(var(--c)); }
 .bd-step b { font-size: 40px; font-weight: 800; letter-spacing: -.03em; line-height: 1.1; }
 .bd-step small { font-size: 12.5px; color: rgb(var(--muted-foreground)); }
-.bd-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 18px; align-items: start; }
+.bd-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 18px; align-items: stretch; }
 .bd-side { display: flex; flex-direction: column; gap: 18px; }
 .bd-panel { background: rgb(var(--card)); border: 1px solid rgb(var(--border)); border-radius: 16px; overflow: hidden; }
 .bd-panel > header { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 3px solid rgb(var(--primary)); }

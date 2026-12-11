@@ -17,6 +17,8 @@ export const DESIGNS = [
   { id: 'minimal', label: '5 · Minimal' },
   { id: 'bold', label: '6 · Bold' },
   { id: 'erp', label: '7 · Agentic-ERP' },
+  { id: 'command', label: '8 · Command Center' },
+  { id: 'triage', label: '9 · Vibrant' },
 ];
 
 const read = (k, fallback) => {

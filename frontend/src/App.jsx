@@ -2,8 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { ChevronRight, LayoutDashboard, Menu, Moon, PhoneCall, ShieldAlert, Sun } from 'lucide-react';
 import { DESIGNS, SCHEMES, useTheme } from './hooks/useTheme';
-import CallDetail from './pages/CallDetail';
-import { CallsPage, DashboardPage } from './pages/designs';
+import { CallDetailPage, CallsPage, DashboardPage } from './pages/designs';
 
 const TITLES = [
   [/^\/calls\/\d+/, 'Call details', 'Recording, transcript and risk analysis'],
@@ -96,7 +95,7 @@ export default function App() {
       <Route element={<Layout />}>
         <Route index element={<DashboardPage />} />
         <Route path="calls" element={<CallsPage />} />
-        <Route path="calls/:id" element={<CallDetail />} />
+        <Route path="calls/:id" element={<CallDetailPage />} />
         <Route path="*" element={<DashboardPage />} />
       </Route>
     </Routes>
